@@ -93,7 +93,7 @@ fn set_output_report(path: &str, data: &[u8]) -> bool {
     unsafe {
         let _ = CloseHandle(handle);
     }
-    ok.as_bool()
+    ok
 }
 
 fn base() -> DeviceStatus {

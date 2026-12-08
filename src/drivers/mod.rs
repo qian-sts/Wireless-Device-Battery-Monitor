@@ -54,6 +54,7 @@ pub mod coolermaster;
 pub mod corsair;
 pub mod corsair_bragi;
 pub mod crociris;
+pub mod dailing_g3;
 pub mod dareu;
 pub mod darkrim;
 pub mod delux;

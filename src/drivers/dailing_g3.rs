@@ -10,6 +10,15 @@
 //! Everything is written over the control pipe with HidD_SetOutputReport, not WriteFile.
 //! Protocol reverse-engineered by USB capture; also posted to issue #516.
 
+use std::ffi::c_void;
+
+use windows::Win32::Devices::HumanInterfaceDevice::HidD_SetOutputReport;
+use windows::Win32::Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE};
+use windows::Win32::Storage::FileSystem::{
+    CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+};
+use windows::core::HSTRING;
+
 use crate::device::{DeviceKind, DeviceStatus, PollContext};
 use crate::hid::HidDev;
 use crate::util::sleep_ms;
@@ -27,6 +36,13 @@ const HANDSHAKE: [[u8; 9]; 6] = [
 ];
 
 const INIT: [u8; 3] = [0xC1, 0x00, 0x00];
+
+fn pad64(data: &[u8]) -> [u8; 64] {
+    let mut f = [0u8; 64];
+    let n = data.len().min(64);
+    f[..n].copy_from_slice(&data[..n]);
+    f
+}
 
 fn sub(channel: u8) -> [u8; 25] {
     let data = [
@@ -53,6 +69,30 @@ fn level_of(r: &[u8]) -> Option<i32> {
     } else {
         None
     }
+}
+
+/// Sends an output report over the control pipe (HidD_SetOutputReport). data[0] is the report id.
+fn set_output_report(path: &str, data: &[u8]) -> bool {
+    let handle = unsafe {
+        CreateFileW(
+            &HSTRING::from(path),
+            GENERIC_READ.0 | GENERIC_WRITE.0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAGS_AND_ATTRIBUTES(0),
+            None,
+        )
+    };
+    let Ok(handle) = handle else { return false };
+    if handle.is_invalid() {
+        return false;
+    }
+    let ok = unsafe { HidD_SetOutputReport(handle, data.as_ptr() as *const c_void, data.len() as u32) };
+    unsafe {
+        let _ = CloseHandle(handle);
+    }
+    ok.as_bool()
 }
 
 fn base() -> DeviceStatus {
@@ -83,27 +123,20 @@ pub fn poll(ctx: &mut PollContext) {
     };
 
     // The 3-byte init on Col04 must go first; the handshake on Col03 is only accepted after it.
-    if let Some(init) = HidDev::open(&c4) {
-        let _ = init.set_output_report_exact(&INIT);
-    }
-
-    let Some(dev) = HidDev::open(&c3) else {
-        ctx.add(offline(), VID, PID);
-        return;
-    };
+    let _ = set_output_report(&c4.path, &INIT);
 
     for step in HANDSHAKE {
-        dev.set_output_report(&step);
+        let _ = set_output_report(&c3.path, &pad64(&step));
         sleep_ms(40);
     }
     sleep_ms(60);
-    dev.set_output_report(&sub(0x07));
+    let _ = set_output_report(&c3.path, &pad64(&sub(0x07)));
     sleep_ms(40);
-    dev.set_output_report(&sub(0x08));
+    let _ = set_output_report(&c3.path, &pad64(&sub(0x08)));
     sleep_ms(40);
 
     // The receiver pushes the level right after the subscribe; unrelated frames are skipped.
-    let percent = dev.listen(2000, level_of);
+    let percent = HidDev::open(&c3).and_then(|dev| dev.listen(2000, level_of));
 
     let status = match percent {
         Some(p) => DeviceStatus { percent: p, ..base() },

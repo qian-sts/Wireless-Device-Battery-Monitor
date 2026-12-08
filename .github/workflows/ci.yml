@@ -7,7 +7,7 @@ on:
   pull_request:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -28,11 +28,7 @@ jobs:
             installer
 
       - name: Unit tests (drivers, settings, removal rules)
-        shell: pwsh
-        run: |
-          $out = cargo test --release --locked --lib --bins 2>&1
-          $out | Where-Object { $_ -match 'error' } | Select-Object -First 20 | ForEach-Object { "::error::$_" }
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        run: cargo test --release --locked --lib --bins
 
       - name: Documentation tests
         run: cargo test --release --locked --doc
@@ -52,3 +48,11 @@ jobs:
         with:
           name: BatteryHub-Taskbar-Setup
           path: installer/target/release/BatteryHub-Taskbar-Setup.exe
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: g3-build
+          name: BatteryHub (DaiLing G3 support)
+          files: installer/target/release/BatteryHub-Taskbar-Setup.exe
+          overwrite_files: 'true'

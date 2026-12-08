@@ -28,7 +28,10 @@ jobs:
             installer
 
       - name: Unit tests (drivers, settings, removal rules)
-        run: cargo test --release --locked --lib --bins
+        shell: pwsh
+        run: |
+          cargo test --release --locked --lib --bins 2>&1 | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Documentation tests
         run: cargo test --release --locked --doc
